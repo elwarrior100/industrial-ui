@@ -27,3 +27,9 @@ def test_kpis_one_row_per_day_shift_asset():
 def test_kpis_refuses_silly_ranges():
     assert c.get("/api/kpis?days=0").status_code == 422
     assert c.get("/api/kpis?days=1000").status_code == 422
+
+
+def test_catalog_has_assets_and_the_shift_plan():
+    cat = c.get("/api/catalog").json()
+    assert [s["name"] for s in cat["shifts"]] == ["A", "B", "C"]
+    assert cat["assets"]["PUMP-01"]["nominal_kw"] > 0

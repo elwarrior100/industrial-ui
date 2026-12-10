@@ -5,12 +5,14 @@ import { num, TAG_LABEL } from "../lib/format";
 import type { Series } from "../lib/live";
 import { css } from "../lib/theme";
 import { AssetCard, assetColor } from "../components/AssetCard";
+import { EventFeed } from "../components/EventFeed";
+import type { LiveEvent } from "../lib/live";
 
 type Props = { catalog: Catalog; last: Record<string, Reading>; state: Record<string, State>; series: Series;
-  tick: number; theme: string; compact?: boolean };
+  tick: number; theme: string; compact?: boolean; events: LiveEvent[] };
 
 /** Visão do operador: o estado de cada ativo agora e um sinal à escolha em grande. */
-export function Operation({ catalog, last, state, series, tick, theme, compact }: Props) {
+export function Operation({ catalog, last, state, series, tick, theme, compact, events }: Props) {
   const assets = Object.keys(catalog);
   const [sel, setSel] = useState(`${assets[0]}/flow_rate`);
   const [a, t] = sel.split("/");
@@ -26,7 +28,8 @@ export function Operation({ catalog, last, state, series, tick, theme, compact }
         ))}
       </div>
       {!compact && (
-        <div className="card" style={{ marginTop: 16 }}>
+        <div className="grid cols-2" style={{ marginTop: 16 }}>
+        <div className="card">
           <div className="card-head">
             <div>
               <div className="card-title">{TAG_LABEL[t] ?? t} · {a}</div>
@@ -50,6 +53,8 @@ export function Operation({ catalog, last, state, series, tick, theme, compact }
               areaStyle: { color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
                 colorStops: [{ offset: 0, color: color + "40" }, { offset: 1, color: color + "00" }] } } }],
           }} />
+        </div>
+        <EventFeed events={events} />
         </div>
       )}
     </>

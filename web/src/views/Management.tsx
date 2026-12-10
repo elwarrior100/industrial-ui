@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, type Catalog, type Kpi as KpiRow, type Prediction } from "../lib/api";
+import type { Catalog, Kpi as KpiRow } from "../lib/api";
+import type { Business } from "../lib/business";
+import { Heatmap } from "../components/Heatmap";
 import { Chart, PALETTE } from "../lib/chart";
 import { hhmm, num, pct } from "../lib/format";
 import { css } from "../lib/theme";
@@ -9,21 +10,8 @@ const sum = (xs: (number | null)[]) => xs.reduce<number>((s, x) => s + (x ?? 0),
 const avg = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null); return v.length ? sum(v) / v.length : null; };
 
 /** Visão do gestor: KPIs da release estável (gold) e os alertas do modelo. Os números são os do Superset. */
-export function Management({ catalog, theme, compact }: { catalog: Catalog; theme: string; compact?: boolean }) {
-  const [rows, setRows] = useState<KpiRow[]>([]);
-  const [preds, setPreds] = useState<Prediction[]>([]);
-  useEffect(() => {
-    api.kpis(14).then(setRows).catch(() => setRows([]));
-    api.predictions().then(setPreds).catch(() => setPreds([]));
-  }, []);
-
-  const { cur, prev, days } = useMemo(() => {
-    const days = [...new Set(rows.map((r) => r.production_date))].sort();
-    const last7 = new Set(days.slice(-7)), before = new Set(days.slice(-14, -7));
-    return { cur: rows.filter((r) => last7.has(r.production_date)), prev: rows.filter((r) => before.has(r.production_date)),
-             days: days.slice(-7) };
-  }, [rows]);
-
+export function Management({ catalog, theme, compact, biz }: { catalog: Catalog; theme: string; compact?: boolean; biz: Business }) {
+  const { rows, cur, prev, days, preds } = biz;
   const kwhm3 = (rs: KpiRow[]) => { const p = rs.filter((r) => r.asset_id === "PUMP-01");
     const v = sum(p.map((r) => r.volume_m3)); return v ? sum(p.map((r) => r.energy_kwh)) / v : null; };
   const assets = Object.keys(catalog);
@@ -69,6 +57,10 @@ export function Management({ catalog, theme, compact }: { catalog: Catalog; them
                 </div>
               ))}
             </div>
+          </div>
+          <div className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="card-head"><div><div className="card-title">Mapa de anomalias</div><div className="card-sub">score do modelo por hora · quanto mais quente, mais longe do normal · contorno = alerta</div></div></div>
+            <Heatmap preds={preds} assets={assets} />
           </div>
           <div className="card" style={{ gridColumn: "1 / -1" }}>
             <div className="card-head"><div><div className="card-title">Disponibilidade por ativo</div><div className="card-sub">% do tempo planeado a trabalhar, por dia</div></div></div>

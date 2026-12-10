@@ -30,8 +30,13 @@ SHIFTS = ("A", "B", "C")
 
 def catalog() -> dict:
     """Ativos, sinais e unidades: a página monta-se a partir disto."""
-    return {a: {"type": m["type"], "label": m["label"],
-                "tags": {t: {"unit": u} for t, (u, _) in m["tags"].items()}} for a, m in ASSETS.items()}
+    return {a: {"type": m["type"], "label": m["label"], "nominal_kw": m["tags"]["power_kw"][1] * 1.3,
+                "tags": {t: {"unit": u, "typical": base} for t, (u, base) in m["tags"].items()}}
+            for a, m in ASSETS.items()}
+
+
+# O plano de turnos do simulador (ot/simulator/src/simulator/plan.yaml do modbus): A 06h, B 14h, C 22h.
+SHIFT_PLAN = [{"name": "A", "start": "06:00"}, {"name": "B", "start": "14:00"}, {"name": "C", "start": "22:00"}]
 
 
 class DemoSource:

@@ -15,7 +15,7 @@ from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .sources import DemoSource, PostgresSource, catalog
+from .sources import SHIFT_PLAN, DemoSource, PostgresSource, catalog
 
 LIVE_EVERY_S = float(os.environ.get("UI_LIVE_EVERY_S", "2"))
 STATIC = Path(os.environ.get("UI_STATIC_DIR", Path(__file__).resolve().parents[2] / "web" / "dist"))
@@ -38,7 +38,7 @@ def health():
 
 @app.get("/api/catalog")
 def get_catalog():
-    return catalog()
+    return {"assets": catalog(), "shifts": SHIFT_PLAN}
 
 
 @app.get("/api/overview")

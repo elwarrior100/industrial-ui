@@ -4,6 +4,8 @@ import { num, STATE_LABEL, TAG_LABEL } from "../lib/format";
 import type { Series } from "../lib/live";
 import { css } from "../lib/theme";
 import { assetIcon } from "./Icons";
+import { Animated } from "./Animated";
+import { Gauge } from "./Gauge";
 
 type Props = { id: string; meta: Catalog[string]; state?: State; last: Record<string, Reading>; series: Series;
   tick: number; color: string; theme: string };
@@ -13,7 +15,7 @@ export function AssetCard({ id, meta, state = "no_data", last, series, tick, col
   const tags = Object.keys(meta.tags).filter((t) => t !== "power_kw").slice(0, 3);
   const power = series[`${id}/power_kw`] ?? [];
   return (
-    <div className="card">
+    <div className={`card asset-card s-${state}`} style={{ ["--c" as string]: color }}>
       <div className="card-head">
         <div className="asset-icon" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{assetIcon(meta.type)}</div>
         <div>
@@ -22,13 +24,16 @@ export function AssetCard({ id, meta, state = "no_data", last, series, tick, col
         </div>
         <span className={`state ${state}`}><span className={`dot ${state === "run" ? "pulse" : ""}`} />{STATE_LABEL[state]}</span>
       </div>
+      <div className="asset-body">
+      <Gauge ratio={last[`${id}/power_kw`]?.value != null ? last[`${id}/power_kw`].value! / meta.nominal_kw : null} color={color} label={id} />
       <div className="metrics">
-        {["power_kw", ...tags].map((t) => (
+        {["power_kw", ...tags].slice(0, 4).map((t) => (
           <div className="metric" key={t}>
             <div className="metric-label">{TAG_LABEL[t] ?? t}</div>
-            <div className="metric-value">{num(last[`${id}/${t}`]?.value, t === "speed_rpm" ? 0 : 1)}<small>{meta.tags[t]?.unit}</small></div>
+            <div className="metric-value"><Animated value={last[`${id}/${t}`]?.value} digits={t === "speed_rpm" ? 0 : 1} /><small>{meta.tags[t]?.unit}</small></div>
           </div>
         ))}
+      </div>
       </div>
       <Chart height={90} deps={[tick, theme]} option={{
         animation: false, grid: { left: 0, right: 0, top: 10, bottom: 0 },
