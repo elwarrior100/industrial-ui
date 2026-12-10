@@ -211,3 +211,29 @@ body {
 .kiosk { max-width: none; padding: 28px 40px; }
 .kiosk .tabs, .kiosk .foot { display: none; }
 .kiosk .hero-big { font-size: 68px; } .kiosk .hero-mid { font-size: 34px; } .kiosk .metric-value { font-size: 24px; }
+
+/* --- estados do equipamento (enum `state`), alarme --------------------------------------------------------------- */
+.state.starting, .state.standby { color: var(--idle); background: var(--idle-soft); }
+.state.maintenance { color: var(--warn); background: var(--warn-soft); }
+.asset-card.s-starting::before, .asset-card.s-standby::before { background: var(--idle); }
+.asset-card.s-maintenance::before { background: var(--warn); }
+.feed-dot.starting, .feed-dot.standby { background: var(--idle); } .feed-dot.maintenance { background: var(--warn); }
+.txt-starting, .txt-standby { color: var(--idle); } .txt-maintenance { color: var(--warn); }
+.alarm-banner { margin: 4px 0 8px; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  color: var(--bad); background: var(--bad-soft); }
+h3.card-title { margin: 0; font-size: inherit; }
+dl.metrics, dl.metrics dd { margin: 0; }
+
+/* --- acessibilidade ------------------------------------------------------------------------------------------------ */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0; }
+.skip { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 8px 12px; border-radius: 8px;
+  background: var(--surface-solid); color: var(--text); }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 3px solid var(--accent, #6366f1); outline-offset: 2px; border-radius: 6px; }
+main:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .dot.pulse { animation: none; }
+}

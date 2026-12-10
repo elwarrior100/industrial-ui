@@ -8,11 +8,11 @@ import { AssetCard, assetColor } from "../components/AssetCard";
 import { EventFeed } from "../components/EventFeed";
 import type { LiveEvent } from "../lib/live";
 
-type Props = { catalog: Catalog; last: Record<string, Reading>; state: Record<string, State>; series: Series;
-  tick: number; theme: string; compact?: boolean; events: LiveEvent[] };
+type Props = { catalog: Catalog; last: Record<string, Reading>; state: Record<string, State>; alarm: Record<string, boolean>;
+  series: Series; tick: number; theme: string; compact?: boolean; events: LiveEvent[] };
 
 /** Visão do operador: o estado de cada ativo agora e um sinal à escolha em grande. */
-export function Operation({ catalog, last, state, series, tick, theme, compact, events }: Props) {
+export function Operation({ catalog, last, state, alarm, series, tick, theme, compact, events }: Props) {
   const assets = Object.keys(catalog);
   const [sel, setSel] = useState(`${assets[0]}/flow_rate`);
   const [a, t] = sel.split("/");
@@ -23,7 +23,7 @@ export function Operation({ catalog, last, state, series, tick, theme, compact, 
       <div className="section-title"><h2>Operação</h2><span>ao vivo · atualiza a cada 2 s</span></div>
       <div className="grid cols-3">
         {assets.map((id, i) => (
-          <AssetCard key={id} id={id} meta={catalog[id]} state={state[id]} last={last} series={series}
+          <AssetCard key={id} id={id} meta={catalog[id]} state={state[id]} alarm={alarm[id]} last={last} series={series}
                      tick={tick} color={assetColor(i)} theme={theme} />
         ))}
       </div>
@@ -35,12 +35,12 @@ export function Operation({ catalog, last, state, series, tick, theme, compact, 
               <div className="card-title">{TAG_LABEL[t] ?? t} · {a}</div>
               <div className="card-sub">últimos minutos · agora {num(last[sel]?.value, 2)} {unit}</div>
             </div>
-            <select className="chip" style={{ marginLeft: "auto" }} value={sel} onChange={(e) => setSel(e.target.value)}>
+            <select className="chip" style={{ marginLeft: "auto" }} value={sel} aria-label="Sinal no gráfico" onChange={(e) => setSel(e.target.value)}>
               {assets.flatMap((id) => Object.keys(catalog[id].tags).map((tag) => (
                 <option key={`${id}/${tag}`} value={`${id}/${tag}`}>{id} · {TAG_LABEL[tag] ?? tag}</option>)))}
             </select>
           </div>
-          <Chart height={280} deps={[tick, sel, theme]} option={{
+          <Chart height={280} deps={[tick, sel, theme]} label={`${TAG_LABEL[t] ?? t} de ${a} nos últimos minutos: agora ${num(last[sel]?.value, 2)} ${unit}`} option={{
             animation: false, grid: { left: 48, right: 16, top: 16, bottom: 28 },
             xAxis: { type: "time", axisLine: { lineStyle: { color: css("--grid") } }, axisLabel: { color: css("--muted") },
               splitLine: { show: false } },

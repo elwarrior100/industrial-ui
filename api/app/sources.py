@@ -2,9 +2,15 @@
 
 As duas fontes devolvem exatamente as mesmas formas (dicionários simples, prontos para JSON), por isso a página não
 sabe nem quer saber qual está a usar. A real lê:
-  - SERVING_DSN: o Postgres do BI. `gold.kpi_asset_shift` (KPIs por turno da release estável) e `ml.predictions`.
+  - SERVING_DSN: o Postgres do BI. `gold.kpi_asset_shift` (KPIs por turno da release estável), `gold.release_status`
+    (a release do `LATEST_STABLE`) e `ml.predictions`.
   - LIVE_DSN: a base ingest. `live.readings` (TimescaleDB, as leituras dos últimos 7 dias).
 Ambas com um papel só de leitura (`ui_reader`), nunca a chave de outro componente.
+
+O contrato com o modbus (nomes dos sinais, enum `state`, colunas do gold) está copiado aqui de propósito (ADR-029: sem
+dependência de código). As fontes: `docs/register-map.md` (sinais, unidades, valores típicos do simulador, enum
+`state`), `pipelines/src/gold/build.py` (colunas de `kpi_asset_shift`) e `pipelines/src/gold/serving.py` (vistas do
+schema `gold`). Os testes (`tests/test_contract.py`) fixam esta cópia: se o modbus mudar, muda-se aqui e lá.
 """
 from __future__ import annotations
 
@@ -12,31 +18,83 @@ import math
 import random
 import time
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
-# Os ativos e os sinais que a página mostra (os mesmos nomes do simulador e do gold do modbus).
+# Os ativos e os sinais que a página mostra: os nomes do simulador (register-map.md) e o valor típico (nominal do
+# simulador a trabalhar). `ref_kw` é a potência de referência do mostrador "carga" (≈ 1,3 × a típica): uma escolha da
+# página, não um dado do gold.
 ASSETS = {
-    "PUMP-01": {"type": "pump", "label": "Bomba de água", "tags": {
-        "flow_rate": ("m³/h", 42.0), "outlet_pressure": ("bar", 6.2), "inlet_pressure": ("bar", 1.1),
-        "power_kw": ("kW", 11.5), "vibration": ("mm/s", 2.1)}},
-    "MOTOR-01": {"type": "motor", "label": "Motor do transportador", "tags": {
-        "speed_rpm": ("rpm", 1480.0), "torque": ("N·m", 95.0), "power_kw": ("kW", 15.2),
-        "temperature": ("°C", 61.0), "vibration": ("mm/s", 1.6)}},
-    "CHILLER-01": {"type": "chiller", "label": "Chiller", "tags": {
-        "chw_flow": ("m³/h", 18.0), "inlet_temp": ("°C", 12.0), "outlet_temp": ("°C", 7.0),
-        "power_kw": ("kW", 22.0)}},
+    "PUMP-01": {"type": "pump", "label": "Bomba de água", "ref_kw": 32.0, "tags": {
+        "flow_rate": ("m³/h", 220.0), "outlet_pressure": ("bar", 5.0), "inlet_pressure": ("bar", 2.3),
+        "power_kw": ("kW", 25.0), "vibration_rms": ("mm/s", 2.5), "bearing_temp": ("°C", 55.0),
+        "motor_current": ("A", 42.0)}},
+    "MOTOR-01": {"type": "motor", "label": "Motor do transportador", "ref_kw": 39.0, "tags": {
+        "speed_rpm": ("rpm", 1480.0), "torque": ("N·m", 180.0), "power_kw": ("kW", 30.0),
+        "winding_temp": ("°C", 75.0), "vibration_rms": ("mm/s", 2.0), "current": ("A", 40.0)}},
+    "CHILLER-01": {"type": "chiller", "label": "Chiller", "ref_kw": 156.0, "tags": {
+        "chw_flow": ("m³/h", 103.0), "inlet_temp": ("°C", 12.0), "outlet_temp": ("°C", 7.0),
+        "power_kw": ("kW", 120.0), "ambient_temp": ("°C", 25.0)}},
 }
 SHIFTS = ("A", "B", "C")
+
+# O enum `state` (register-map.md §3.1 e §5.1) traduzido para os estados da página.
+STATE_ENUM = {
+    "pump": {0: "stopped", 1: "starting", 2: "run", 3: "fault", 4: "maintenance"},
+    "motor": {0: "stopped", 1: "starting", 2: "run", 3: "fault", 4: "maintenance"},
+    "chiller": {0: "stopped", 1: "standby", 2: "run", 3: "fault"},
+}
+STALE_S = 60          # sem nenhuma leitura do ativo há mais do que isto: "sem dados" (a recolha parou)
+FLAGS = ("state", "alarm", "Connected")   # sinais publicados só quando mudam: o último valor pode ter horas
+
+# As colunas de `gold.kpi_asset_shift` que a página usa. Os rácios de vários turnos calculam-se no browser como rácio
+# das somas (ADR-026 §1.1 do modbus), por isso vêm também os numeradores e denominadores, não só os rácios do turno.
+KPI_COLUMNS = ("production_date", "shift", "asset_id", "hours", "run_s", "fault_s", "no_data_s", "planned_with_data_s",
+               "run_planned_s", "failures", "energy_kwh", "energy_s", "volume_m3", "useful_kwh", "useful_basis_kwh",
+               "availability", "kwh_per_m3", "mtbf_h", "coverage", "efficiency", "cop")
+
+
+class SourceUnavailable(RuntimeError):
+    """A base de dados não respondeu: a API devolve 503 em vez de um erro 500 genérico."""
 
 
 def catalog() -> dict:
     """Ativos, sinais e unidades: a página monta-se a partir disto."""
-    return {a: {"type": m["type"], "label": m["label"], "nominal_kw": m["tags"]["power_kw"][1] * 1.3,
+    return {a: {"type": m["type"], "label": m["label"], "nominal_kw": m["ref_kw"],
                 "tags": {t: {"unit": u, "typical": base} for t, (u, base) in m["tags"].items()}}
             for a, m in ASSETS.items()}
 
 
-# O plano de turnos do simulador (ot/simulator/src/simulator/plan.yaml do modbus): A 06h, B 14h, C 22h.
+# O plano de turnos (pipelines/src/gold/plan.yaml do modbus, hora de Lisboa): A 06h, B 14h, C 22h.
 SHIFT_PLAN = [{"name": "A", "start": "06:00"}, {"name": "B", "start": "14:00"}, {"name": "C", "start": "22:00"}]
+TIMEZONE = "Europe/Lisbon"
+
+
+def _plain(v):
+    """Um valor do Postgres pronto para JSON: Decimal → float; NaN/infinito → None (o JSON não os aceita)."""
+    if isinstance(v, Decimal):
+        v = float(v)
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    return v
+
+
+def state_from(rows: list[dict], flags: list[dict], now: float | None = None) -> dict[str, str]:
+    """O estado de cada ativo a partir do enum `state` do equipamento. "Sem dados" se a recolha parou (nenhuma leitura
+    do ativo há mais de STALE_S), se o gateway diz que o equipamento não responde (`Connected` = 0) ou se o `state`
+    não é conhecido. `rows`: leituras recentes (asset, tag, time, value); `flags`: o último valor de FLAGS por ativo."""
+    now = time.time() if now is None else now
+    newest: dict[str, float] = {}
+    for r in rows:
+        newest[r["asset"]] = max(newest.get(r["asset"], 0.0), r["time"])
+    last = {(f["asset"], f["tag"]): f["value"] for f in flags}
+    out = {}
+    for a, m in ASSETS.items():
+        v = last.get((a, "state"))
+        if now - newest.get(a, 0.0) > STALE_S or last.get((a, "Connected")) == 0 or v is None:
+            out[a] = "no_data"
+        else:
+            out[a] = STATE_ENUM[m["type"]].get(int(v), "no_data")
+    return out
 
 
 class DemoSource:
@@ -44,20 +102,19 @@ class DemoSource:
 
     name = "demo"
 
-    def live(self) -> list[dict]:
+    def snapshot(self) -> tuple[list[dict], dict[str, str], dict[str, bool]]:
+        """(leituras, estado por ativo, alarme por ativo), as mesmas formas da fonte real."""
         now = time.time()
+        down = int(now // 600) % 9 == 0                                   # o motor pára 10 min em cada 90
         out = []
-        for a, m in ASSETS.items():
-            down = a == "MOTOR-01" and int(now // 600) % 9 == 0          # 10 min parado de hora e meia em hora e meia
-            for t, (_, base) in m["tags"].items():
-                wave = math.sin(now / 90 + hash((a, t)) % 7) * 0.04 + math.sin(now / 13) * 0.01
-                v = 0.0 if down and t in ("speed_rpm", "torque", "power_kw") else base * (1 + wave + random.gauss(0, 0.01))
+        for i, (a, m) in enumerate(ASSETS.items()):
+            for j, (t, (_, base)) in enumerate(m["tags"].items()):
+                wave = math.sin(now / 90 + i * 3 + j) * 0.04 + math.sin(now / 13) * 0.01
+                moving = t in ("speed_rpm", "torque", "power_kw", "current")
+                v = 0.0 if a == "MOTOR-01" and down and moving else base * (1 + wave + random.gauss(0, 0.01))
                 out.append({"asset": a, "tag": t, "time": now, "value": round(v, 3)})
-        return out
-
-    def state(self) -> dict[str, str]:
-        now = time.time()
-        return {a: ("stopped" if a == "MOTOR-01" and int(now // 600) % 9 == 0 else "run") for a in ASSETS}
+        state = {a: ("stopped" if a == "MOTOR-01" and down else "run") for a in ASSETS}
+        return out, state, {a: False for a in ASSETS}
 
     def kpis(self, days: int) -> list[dict]:
         rows = []
@@ -67,19 +124,27 @@ class DemoSource:
             rnd = random.Random(day.toordinal())
             for s in SHIFTS:
                 for a, m in ASSETS.items():
-                    avail = min(1.0, max(0.55, rnd.gauss(0.93, 0.05)))
-                    energy = m["tags"]["power_kw"][1] * 8 * avail * rnd.uniform(0.95, 1.05)
-                    volume = 42.0 * 8 * avail * rnd.uniform(0.97, 1.03) if a == "PUMP-01" else None
+                    planned = 8 * 3600 - (rnd.choice((0, 0, 0, 3600)) if a == "CHILLER-01" else 0)
+                    no_data = rnd.choice((0, 0, 0, 30, 120))
+                    with_data = planned - no_data
+                    run_planned = int(with_data * min(1.0, max(0.55, rnd.gauss(0.93, 0.05))))
                     failures = rnd.choice((0, 0, 0, 0, 1))
+                    energy = m["tags"]["power_kw"][1] * run_planned / 3600 * rnd.uniform(0.95, 1.05)
+                    volume = 220.0 * run_planned / 3600 * rnd.uniform(0.97, 1.03) if a == "PUMP-01" else None
+                    ratio = rnd.uniform(3.6, 4.4) if m["type"] == "chiller" else rnd.uniform(0.62, 0.74)
                     rows.append({
-                        "production_date": day.isoformat(), "shift": s, "asset_id": a,
-                        "availability": round(avail, 4), "energy_kwh": round(energy, 2),
+                        "production_date": day.isoformat(), "shift": s, "asset_id": a, "hours": 8,
+                        "run_s": run_planned, "fault_s": rnd.randint(600, 1800) if failures else 0, "no_data_s": no_data,
+                        "planned_with_data_s": with_data, "run_planned_s": run_planned, "failures": failures,
+                        "energy_kwh": round(energy, 2), "energy_s": run_planned,
                         "volume_m3": round(volume, 1) if volume else None,
+                        "useful_kwh": round(energy * ratio, 3), "useful_basis_kwh": round(energy, 3),
+                        "availability": round(run_planned / with_data, 4),
                         "kwh_per_m3": round(energy / volume, 4) if volume else None,
-                        "failures": failures, "mtbf_h": round(8 * avail / failures, 2) if failures else None,
-                        "coverage": round(rnd.uniform(0.985, 1.0), 4),
-                        "efficiency": round(rnd.uniform(0.62, 0.74), 3) if m["type"] in ("pump", "motor") else None,
-                        "cop": round(rnd.uniform(3.6, 4.4), 2) if m["type"] == "chiller" else None,
+                        "mtbf_h": round(run_planned / 3600 / failures, 2) if failures else None,
+                        "coverage": round(1 - no_data / (8 * 3600), 4),
+                        "efficiency": round(ratio, 3) if m["type"] in ("pump", "motor") else None,
+                        "cop": round(ratio, 2) if m["type"] == "chiller" else None,
                     })
         return rows
 
@@ -96,7 +161,7 @@ class DemoSource:
 
     def release(self) -> dict:
         y = date.today() - timedelta(days=1)
-        return {"release": f"gold-v1.0.0_{y:%Y%m%d}0240", "day": y.isoformat(), "frozen": False}
+        return {"release": f"gold-v1.0.0_{y:%Y%m%d}0240", "day": y.isoformat()}
 
 
 class PostgresSource:
@@ -108,45 +173,54 @@ class PostgresSource:
         from psycopg.rows import dict_row
         from psycopg_pool import ConnectionPool
         kw = {"row_factory": dict_row, "autocommit": True}
-        self.serving = ConnectionPool(serving_dsn, min_size=1, max_size=3, kwargs=kw, open=True)
-        self.live_db = ConnectionPool(live_dsn, min_size=1, max_size=3, kwargs=kw, open=True)
+        # sem esperar pela base: a API arranca mesmo com ela em baixo (responde 503 até voltar); timeout curto por pedido
+        self.serving = ConnectionPool(serving_dsn, min_size=1, max_size=3, kwargs=kw, open=False, timeout=5)
+        self.live_db = ConnectionPool(live_dsn, min_size=1, max_size=3, kwargs=kw, open=False, timeout=5)
+        self.serving.open(wait=False)
+        self.live_db.open(wait=False)
 
     def _q(self, pool, sql: str, *args) -> list[dict]:
-        with pool.connection() as c:
-            return c.execute(sql, args).fetchall()
+        import psycopg
+        from psycopg_pool import PoolTimeout
+        try:
+            with pool.connection() as c:
+                return c.execute(sql, args).fetchall()
+        except (psycopg.Error, PoolTimeout) as error:
+            first = str(error).splitlines()[0] if str(error) else type(error).__name__
+            raise SourceUnavailable(first) from error
 
-    def live(self) -> list[dict]:
+    def snapshot(self) -> tuple[list[dict], dict[str, str], dict[str, bool]]:
+        """O último valor de cada sinal (últimos 2 min), o estado e o alarme de cada ativo. O `state`, o `alarm` e o
+        `Connected` só se publicam quando mudam: leem-se à parte, o último de cada um, pelo índice (asset, tag, time)."""
         rows = self._q(self.live_db, """
             SELECT DISTINCT ON (asset, tag) asset, tag, extract(epoch FROM time)::float AS time, value
-            FROM live.readings WHERE time > now() - interval '2 minutes' ORDER BY asset, tag, time DESC""")
-        return rows
-
-    def state(self) -> dict[str, str]:
-        # "a trabalhar" = potência acima de 5 % da nominal no último valor; sem leitura recente = sem dados
-        last = {(r["asset"], r["tag"]): r for r in self.live()}
-        out = {}
-        for a, m in ASSETS.items():
-            r = last.get((a, "power_kw"))
-            if r is None or r["value"] is None or time.time() - r["time"] > 60:
-                out[a] = "no_data"
-            else:
-                out[a] = "run" if r["value"] > 0.05 * m["tags"]["power_kw"][1] else "stopped"
-        return out
+            FROM live.readings WHERE time > now() - interval '2 minutes' AND asset = ANY(%s)
+            ORDER BY asset, tag, time DESC""", list(ASSETS))
+        flags = self._q(self.live_db, """
+            SELECT a.asset, t.tag, r.value FROM unnest(%s::text[]) AS a(asset) CROSS JOIN unnest(%s::text[]) AS t(tag)
+            CROSS JOIN LATERAL (SELECT value FROM live.readings WHERE asset = a.asset AND tag = t.tag
+                                ORDER BY time DESC LIMIT 1) r""", list(ASSETS), list(FLAGS))
+        live = [r for r in rows if r["tag"] in ASSETS[r["asset"]]["tags"]]
+        alarm = {a: any(f["value"] == 1 for f in flags if f["asset"] == a and f["tag"] == "alarm") for a in ASSETS}
+        return live, state_from(rows, flags), alarm
 
     def kpis(self, days: int) -> list[dict]:
-        rows = self._q(self.serving, """
-            SELECT production_date::text, shift, asset_id, availability, energy_kwh, volume_m3, kwh_per_m3,
-                   failures, mtbf_h, coverage, efficiency, cop
-            FROM gold.kpi_asset_shift WHERE production_date >= current_date - %s::int
+        rows = self._q(self.serving, f"""
+            SELECT {", ".join(KPI_COLUMNS)} FROM gold.kpi_asset_shift WHERE production_date >= current_date - %s::int
             ORDER BY production_date, shift, asset_id""", days)
-        return [{k: (float(v) if hasattr(v, "is_finite") else v) for k, v in r.items()} for r in rows]
+        return [{k: (v.isoformat() if isinstance(v, date) else _plain(v)) for k, v in r.items()} for r in rows]
 
     def predictions(self) -> list[dict]:
         rows = self._q(self.serving, """
             SELECT asset_id, hour_utc, task, score, threshold, alarm FROM ml.predictions
             WHERE hour_utc > now() - interval '24 hours' AND task = 'T1' ORDER BY hour_utc DESC""")
-        return [{**r, "hour_utc": r["hour_utc"].isoformat()} for r in rows]
+        return [{**{k: _plain(v) for k, v in r.items()}, "hour_utc": r["hour_utc"].isoformat()} for r in rows]
 
     def release(self) -> dict:
-        rows = self._q(self.serving, "SELECT release FROM gold.latest_stable LIMIT 1")
-        return {"release": rows[0]["release"] if rows else None}
+        # `gold.release_status` é a vista que o modbus publica para o BI (gold/serving.py). Não há `gold.latest_stable`
+        # (a tabela é `serving.latest_stable`, que o `ui_reader` não lê: só tem SELECT em gold, ml e live)
+        rows = self._q(self.serving, "SELECT release, day FROM gold.release_status LIMIT 1")
+        if not rows:
+            return {"release": None, "day": None}
+        day = rows[0]["day"]
+        return {"release": rows[0]["release"], "day": day.isoformat() if day else None}

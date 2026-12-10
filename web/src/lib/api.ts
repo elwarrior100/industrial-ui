@@ -1,17 +1,24 @@
 // Tipos e chamadas à API. Tudo só de leitura.
-export type State = "run" | "stopped" | "fault" | "no_data";
+// Os estados vêm do enum `state` do equipamento (register-map.md do modbus); "no_data" = a recolha parou.
+export type State = "run" | "starting" | "standby" | "stopped" | "maintenance" | "fault" | "no_data";
 export type Reading = { asset: string; tag: string; time: number; value: number | null };
 export type Asset = { type: string; label: string; nominal_kw: number; tags: Record<string, { unit: string; typical: number }> };
 export type Catalog = Record<string, Asset>;
 export type Shift = { name: string; start: string };
-export type CatalogResponse = { assets: Catalog; shifts: Shift[] };
+export type CatalogResponse = { assets: Catalog; shifts: Shift[]; timezone: string };
+// Uma linha de gold.kpi_asset_shift: os rácios do turno e as somas de que são feitos (para o rácio das somas).
 export type Kpi = {
-  production_date: string; shift: string; asset_id: string; availability: number | null;
-  energy_kwh: number | null; volume_m3: number | null; kwh_per_m3: number | null; failures: number | null;
-  mtbf_h: number | null; coverage: number | null; efficiency: number | null; cop: number | null;
+  production_date: string; shift: string; asset_id: string; hours: number | null;
+  run_s: number | null; fault_s: number | null; no_data_s: number | null;
+  planned_with_data_s: number | null; run_planned_s: number | null; failures: number | null;
+  energy_kwh: number | null; energy_s: number | null; volume_m3: number | null;
+  useful_kwh: number | null; useful_basis_kwh: number | null;
+  availability: number | null; kwh_per_m3: number | null; mtbf_h: number | null; coverage: number | null;
+  efficiency: number | null; cop: number | null;
 };
 export type Prediction = { asset_id: string; hour_utc: string; task: string; score: number; threshold: number; alarm: boolean };
-export type Overview = { state: Record<string, State>; live: Reading[]; release: { release: string | null; frozen?: boolean } };
+export type LiveMessage = { live: Reading[]; state: Record<string, State>; alarm: Record<string, boolean> };
+export type Overview = LiveMessage & { release: { release: string | null; day?: string | null } };
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);

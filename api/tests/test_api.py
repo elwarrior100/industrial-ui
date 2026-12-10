@@ -33,3 +33,45 @@ def test_catalog_has_assets_and_the_shift_plan():
     cat = c.get("/api/catalog").json()
     assert [s["name"] for s in cat["shifts"]] == ["A", "B", "C"]
     assert cat["assets"]["PUMP-01"]["nominal_kw"] > 0
+
+
+def test_an_unknown_api_path_is_a_json_404_not_the_page():
+    r = c.get("/api/kpi")
+    assert r.status_code == 404 and r.json()["error"]
+
+
+def test_every_answer_has_the_security_headers():
+    r = c.get("/api/health")
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_overview_has_state_alarm_and_release():
+    o = c.get("/api/overview").json()
+    assert set(o["alarm"]) == set(o["state"]) and o["release"]["release"].startswith("gold-v")
+
+
+def test_kpis_bring_the_sums_for_ratio_of_sums():
+    r = c.get("/api/kpis?days=1").json()[0]
+    assert {"run_planned_s", "planned_with_data_s", "energy_s", "useful_kwh", "useful_basis_kwh"} <= set(r)
+
+
+def test_a_database_down_is_503():
+    import app.main as m
+
+    class Down:
+        name = "postgres"
+
+        def release(self):
+            raise m.SourceUnavailable("connection refused")
+
+        def snapshot(self):
+            raise m.SourceUnavailable("connection refused")
+
+    old_src, old_snap = m.src, m.snap
+    m.src, m.snap = Down(), m.Snapshot(Down(), ttl=1.0)
+    try:
+        r = c.get("/api/overview")
+        assert r.status_code == 503 and r.json()["error"] == "base de dados indisponível"
+    finally:
+        m.src, m.snap = old_src, old_snap

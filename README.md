@@ -24,6 +24,18 @@ passa `/api` para a API na 8000).
 `SERVING_DSN` (Postgres do BI) e `LIVE_DSN` (base ingest), ambos com o papel `ui_reader` (só `SELECT` em `gold`, `ml`
 e `live.readings`). Na plataforma entra como um projeto novo (`projects/industrial-ui`), com os DSN vindos do cofre.
 
+O que se lê (o contrato com o modbus está copiado em `api/app/sources.py` e fixado por `api/tests/test_contract.py`):
+- `gold.kpi_asset_shift` (com as somas: os rácios de vários turnos são **rácio das somas**, como no Superset, ADR-026
+  §1.1 do modbus), `gold.release_status` (a release do `LATEST_STABLE`) e `ml.predictions`;
+- `live.readings`: o último valor de cada sinal e o enum `state` do equipamento (a avaria vem dele, não de um limiar
+  de potência). Uma consulta a cada 2 s, **partilhada** por todos os browsers abertos.
+
+Com a base em baixo a API arranca na mesma e responde 503; o stream ao vivo envia `{"error": ...}` e a página mostra
+"Sem ligação" até a base voltar.
+
+**Por provar (precisa do cluster):** as consultas contra o Postgres real com o `ui_reader`, a latência ao vivo p95
+< 5 s e a memória na Oracle (DoD do ADR-029).
+
 ## Testes
 
 ```bash
