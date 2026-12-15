@@ -26,7 +26,8 @@ e `live.readings`). Na plataforma entra como um projeto novo (`projects/industri
 
 O que se lê (o contrato com o modbus está copiado em `api/app/sources.py` e fixado por `api/tests/test_contract.py`):
 - `gold.kpi_asset_shift` (com as somas: os rácios de vários turnos são **rácio das somas**, como no Superset, ADR-026
-  §1.1 do modbus), `gold.release_status` (a release do `LATEST_STABLE`) e `ml.predictions`;
+  §1.1 do modbus), `gold.release_status` (a release do `LATEST_STABLE`) e `ml.predictions` (T1 e T2: o
+  **risco de avaria** por ativo, `api/app/risk.py`: nível face ao limiar do alarme, nunca uma probabilidade);
 - `live.readings`: o último valor de cada sinal e o enum `state` do equipamento (a avaria vem dele, não de um limiar
   de potência). Uma consulta a cada 2 s, **partilhada** por todos os browsers abertos.
 

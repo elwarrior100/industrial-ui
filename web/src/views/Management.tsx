@@ -43,7 +43,7 @@ export function Management({ catalog, theme, compact, biz }: { catalog: Catalog;
             }} />
           </div>
           <div className="card">
-            <div className="card-head"><div><div className="card-title">Alertas do modelo</div><div className="card-sub">deteção de anomalias (T1), últimas 24 h</div></div></div>
+            <div className="card-head"><div><div className="card-title">Alertas do modelo</div><div className="card-sub">avaria em breve (T1), últimas 24 h</div></div></div>
             <div className="list">
               {biz.error && <div className="empty" role="alert">Não consegui ler os dados de negócio ({biz.error})</div>}
               {!biz.error && alarms.length === 0 && <div className="empty">Sem alertas nas últimas 24 h ✓</div>}
@@ -57,7 +57,7 @@ export function Management({ catalog, theme, compact, biz }: { catalog: Catalog;
             </div>
           </div>
           <div className="card" style={{ gridColumn: "1 / -1" }}>
-            <div className="card-head"><div><div className="card-title">Mapa de anomalias</div><div className="card-sub">score do modelo por hora · quanto mais quente, mais longe do normal · contorno = alerta</div></div></div>
+            <div className="card-head"><div><div className="card-title">Mapa do risco de avaria</div><div className="card-sub">risco de avaria (T1) por hora · quanto mais quente, mais perto do alarme · contorno = alerta</div></div></div>
             <Heatmap preds={preds} assets={assets} />
           </div>
           <div className="card" style={{ gridColumn: "1 / -1" }}>

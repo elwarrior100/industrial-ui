@@ -237,3 +237,32 @@ main:focus { outline: none; }
     transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .dot.pulse { animation: none; }
 }
+
+/* Risco de avaria (components/RiskCard.tsx). --tone é a cor do nível. */
+.risk-card { position: relative; overflow: hidden; }
+.risk-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--tone); opacity: .9; }
+.risk-card.r-alto { box-shadow: 0 0 0 1px var(--bad), 0 0 32px -8px var(--bad), var(--shadow); }
+.risk-card.r-alto::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(400px 160px at 100% 0%, var(--bad-soft), transparent 70%); animation: risk-breathe 2.6s ease-in-out infinite; }
+@keyframes risk-breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .risk-card.r-alto::after { animation: none; } }
+.risk-pill { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
+.risk-pill.baixo { color: var(--ok); background: var(--ok-soft); }
+.risk-pill.medio { color: var(--warn); background: var(--warn-soft); }
+.risk-pill.alto { color: var(--bad); background: var(--bad-soft); }
+.risk-pill.alto .dot { animation: pulse 1.4s infinite; box-shadow: 0 0 0 0 currentColor; }
+.risk-pill.sem_dados, .risk-pill.sem_modelo { color: var(--idle); background: var(--idle-soft); }
+.risk-now { display: flex; align-items: center; gap: 18px; margin: 2px 0 8px; }
+.risk-meter { position: relative; display: grid; grid-template-columns: repeat(5, 18px); gap: 5px; align-items: end; }
+.risk-meter span { height: 30px; border-radius: 6px; background: var(--grid); transition: background .6s, box-shadow .6s; }
+.risk-meter span:nth-child(1) { height: 14px; } .risk-meter span:nth-child(2) { height: 18px; }
+.risk-meter span:nth-child(3) { height: 22px; } .risk-meter span:nth-child(4) { height: 26px; }
+.risk-limit { position: absolute; left: calc(3 * 23px - 3px); top: -4px; bottom: -4px; width: 0; border-left: 1.5px dashed var(--bad); opacity: .7; }
+.risk-ratio { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.risk-ratio small { font-size: 13px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.risk-trend { font-weight: 700; }
+.risk-trend.a_subir { color: var(--bad); } .risk-trend.a_descer { color: var(--ok); }
+.risk-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-top: 10px; }
+.risk-foot b.warn { color: var(--warn); }
+.risk-note { margin-top: 6px; }

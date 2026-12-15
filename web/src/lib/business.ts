@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Kpi, type Prediction } from "./api";
+import { api, type Kpi, type Prediction, type RiskResponse } from "./api";
 
 export const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0);
 
@@ -20,11 +20,13 @@ export const mtbfHours = (rs: Kpi[]) => { const f = sum(rs.map((r) => r.failures
 export function useBusiness() {
   const [rows, setRows] = useState<Kpi[]>([]);
   const [preds, setPreds] = useState<Prediction[]>([]);
+  const [risk, setRisk] = useState<RiskResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const load = () => {
       api.kpis(14).then((r) => { setRows(r); setError(null); }).catch((e: Error) => setError(e.message));
       api.predictions().then(setPreds).catch((e: Error) => setError(e.message));
+      api.risk().then(setRisk).catch((e: Error) => setError(e.message));
     };
     load();
     const id = setInterval(load, 300_000);
@@ -36,8 +38,8 @@ export function useBusiness() {
     const cur = rows.filter((r) => last7.has(r.production_date)), prev = rows.filter((r) => before.has(r.production_date));
     const pctOf = (v: number | null) => (v == null ? null : v * 100);
     // score e prevScore em % (0–100), os dois na mesma escala
-    return { rows, cur, prev, days: days.slice(-7), preds, error,
+    return { rows, cur, prev, days: days.slice(-7), preds, risk, error,
              score: pctOf(availability(cur)), prevScore: pctOf(availability(prev)) };
-  }, [rows, preds, error]);
+  }, [rows, preds, risk, error]);
 }
 export type Business = ReturnType<typeof useBusiness>;

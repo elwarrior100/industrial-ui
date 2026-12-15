@@ -149,14 +149,26 @@ class DemoSource:
         return rows
 
     def predictions(self) -> list[dict]:
-        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        return [{k: r[k] for k in ("asset_id", "hour_utc", "task", "score", "threshold", "alarm")}
+                for r in self.ml_rows() if r["task"] == "T1"]
+
+    def ml_rows(self) -> list[dict]:
+        """24 h de previsões como as do ml_hourly: T1 (avaria em breve) e T2 (temperatura da próxima hora) para a
+        bomba e o motor (o chiller não tem modelo). A bomba sobe para o alarme nas últimas horas, o motor fica calmo."""
+        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
         rnd = random.Random(now.toordinal())
         out = []
-        for a in ASSETS:
+        for a, thr, signal, base in (("PUMP-01", 0.14, "bearing_temp", 55.0), ("MOTOR-01", 0.143, "winding_temp", 75.0)):
             for h in range(24):
-                score = max(0.0, rnd.gauss(0.25, 0.12)) + (0.5 if a == "PUMP-01" and h < 3 else 0)
-                out.append({"asset_id": a, "hour_utc": (now - timedelta(hours=h)).isoformat(), "task": "T1",
-                            "score": round(score, 3), "threshold": 0.6, "alarm": score > 0.6})
+                hour = now - timedelta(hours=h)
+                climb = max(0.0, (5 - h) / 5) * 0.17 if a == "PUMP-01" else 0.0
+                score = max(0.0005, rnd.gauss(0.03, 0.012)) + climb
+                common = {"asset_id": a, "hour_utc": hour.isoformat(), "model_version": "v2", "provisional": h < 6}
+                out.append({**common, "task": "T1", "score": round(score, 4), "threshold": thr, "alarm": score > thr,
+                            "signal": None, "current": None, "predicted": None})
+                cur = base + rnd.gauss(0, 0.6) + climb * 25
+                out.append({**common, "task": "T2", "score": None, "threshold": None, "alarm": None, "signal": signal,
+                            "current": round(cur, 2), "predicted": round(cur + 0.4 + climb * 12, 2)})
         return out
 
     def release(self) -> dict:
@@ -214,6 +226,14 @@ class PostgresSource:
         rows = self._q(self.serving, """
             SELECT asset_id, hour_utc, task, score, threshold, alarm FROM ml.predictions
             WHERE hour_utc > now() - interval '24 hours' AND task = 'T1' ORDER BY hour_utc DESC""")
+        return [{**{k: _plain(v) for k, v in r.items()}, "hour_utc": r["hour_utc"].isoformat()} for r in rows]
+
+    def ml_rows(self) -> list[dict]:
+        """T1 e T2 das últimas 24 h (para o risco de avaria, app/risk.py)."""
+        rows = self._q(self.serving, """
+            SELECT asset_id, hour_utc, task, score, threshold, alarm, signal, current, predicted, model_version,
+                   provisional
+            FROM ml.predictions WHERE hour_utc > now() - interval '24 hours' AND task IN ('T1', 'T2')""")
         return [{**{k: _plain(v) for k, v in r.items()}, "hour_utc": r["hour_utc"].isoformat()} for r in rows]
 
     def release(self) -> dict:

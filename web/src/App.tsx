@@ -7,6 +7,7 @@ import { Hero } from "./components/Hero";
 import { Logo, Moon, Sun } from "./components/Icons";
 import { Operation } from "./views/Operation";
 import { Management } from "./views/Management";
+import { RiskSection } from "./components/RiskSection";
 
 type View = "geral" | "operacao" | "gestao";
 const VIEWS: [View, string, string][] = [["geral", "Visão geral", "1"], ["operacao", "Operação", "2"], ["gestao", "Gestão", "3"]];
@@ -108,10 +109,14 @@ export function App() {
           {view === "geral" ? (
             <>
               <Operation catalog={catalog} {...live} theme={theme} compact />
+              <RiskSection catalog={catalog} biz={biz} theme={theme} />
               <Management catalog={catalog} theme={theme} biz={biz} compact />
             </>
           ) : view === "operacao" ? (
-            <Operation catalog={catalog} {...live} theme={theme} />
+            <>
+              <Operation catalog={catalog} {...live} theme={theme} />
+              <RiskSection catalog={catalog} biz={biz} theme={theme} />
+            </>
           ) : (
             <Management catalog={catalog} theme={theme} biz={biz} />
           )}

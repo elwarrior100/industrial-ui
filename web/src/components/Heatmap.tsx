@@ -1,7 +1,7 @@
 import type { Prediction } from "../lib/api";
 import { num } from "../lib/format";
 
-/** Score de anomalia por ativo e hora (24 h), em quadrados: um padrão vê-se logo. Feito em CSS, sem gráficos.
+/** Risco de avaria (score do T1) por ativo e hora (24 h), em quadrados: um padrão vê-se logo. Feito em CSS, sem gráficos.
  *  Para um leitor de ecrã: um resumo por ativo (os quadrados são decorativos). */
 export function Heatmap({ preds, assets }: { preds: Prediction[]; assets: string[] }) {
   const hours = [...new Set(preds.map((p) => p.hour_utc))].sort().slice(-24);

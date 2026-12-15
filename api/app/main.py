@@ -11,6 +11,7 @@ cada 2 s no Postgres da ingestão.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -22,6 +23,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .risk import build_risk
 from .sources import SHIFT_PLAN, TIMEZONE, DemoSource, PostgresSource, SourceUnavailable, catalog
 
 log = logging.getLogger("industrial-ui")
@@ -116,6 +118,14 @@ def kpis(days: int = Query(7, ge=1, le=90)):
 @app.get("/api/predictions")
 def predictions():
     return src.predictions()
+
+
+@app.get("/api/risk")
+def risk():
+    """O risco de avaria de cada ativo (app/risk.py): nível, tendência, as 24 h e a temperatura prevista."""
+    now = datetime.now(timezone.utc)
+    return {"assets": build_risk(src.ml_rows(), list(catalog()), now), "generated_at": now.isoformat(),
+            "note": "modelo em validação ao vivo (Fase 8 do modbus): nível relativo ao limiar do alarme, não é uma probabilidade"}
 
 
 @app.get("/api/live/stream")

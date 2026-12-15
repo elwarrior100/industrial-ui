@@ -17,6 +17,15 @@ export type Kpi = {
   efficiency: number | null; cop: number | null;
 };
 export type Prediction = { asset_id: string; hour_utc: string; task: string; score: number; threshold: number; alarm: boolean };
+// O risco de avaria (api/app/risk.py): nível relativo ao limiar do alarme do modelo T1, nunca uma probabilidade.
+export type RiskLevel = "baixo" | "medio" | "alto" | "sem_dados" | "sem_modelo";
+export type Risk = {
+  level: RiskLevel; ratio: number | null; trend: "a_subir" | "estavel" | "a_descer" | null; alarms_24h: number;
+  peak_ratio_24h: number | null; last_hour_utc: string | null; history: { hour_utc: string; ratio: number; alarm: boolean }[];
+  forecast: { signal: string; current: number; predicted: number; delta: number; hour_utc: string } | null;
+  model_version: string | null; provisional_data: boolean;
+};
+export type RiskResponse = { assets: Record<string, Risk>; generated_at: string; note: string };
 export type LiveMessage = { live: Reading[]; state: Record<string, State>; alarm: Record<string, boolean> };
 export type Overview = LiveMessage & { release: { release: string | null; day?: string | null } };
 
@@ -31,4 +40,5 @@ export const api = {
   overview: () => get<Overview>("/api/overview"),
   kpis: (days: number) => get<Kpi[]>(`/api/kpis?days=${days}`),
   predictions: () => get<Prediction[]>("/api/predictions"),
+  risk: () => get<RiskResponse>("/api/risk"),
 };

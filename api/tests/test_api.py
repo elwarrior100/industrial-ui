@@ -75,3 +75,11 @@ def test_a_database_down_is_503():
         assert r.status_code == 503 and r.json()["error"] == "base de dados indisponível"
     finally:
         m.src, m.snap = old_src, old_snap
+
+
+def test_risk_has_every_asset_and_never_a_percentage():
+    r = c.get("/api/risk").json()
+    assert set(r["assets"]) == {"PUMP-01", "MOTOR-01", "CHILLER-01"}
+    assert r["assets"]["CHILLER-01"]["level"] == "sem_modelo"
+    assert r["assets"]["PUMP-01"]["level"] in {"baixo", "medio", "alto"} and len(r["assets"]["PUMP-01"]["history"]) == 24
+    assert "probabilidade" in r["note"]

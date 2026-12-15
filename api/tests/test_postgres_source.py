@@ -98,3 +98,13 @@ def test_snapshot_keeps_only_page_signals_and_reads_flags_by_index():
     assert state["PUMP-01"] == "run" and state["MOTOR-01"] == "no_data"
     assert alarm == {"PUMP-01": True, "MOTOR-01": False, "CHILLER-01": False}
     assert "LIMIT 1" in s.live_db.sql[1][0]
+
+
+def test_ml_rows_bring_t1_and_t2_as_plain_values():
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    row = {"asset_id": "PUMP-01", "hour_utc": datetime(2026, 12, 9, 10, tzinfo=timezone.utc), "task": "T2",
+           "score": None, "threshold": None, "alarm": None, "signal": "bearing_temp", "current": Decimal("43.7"),
+           "predicted": 43.2, "model_version": "v2", "provisional": True}
+    out = source(serving=[[row]]).ml_rows()[0]
+    assert out["hour_utc"] == "2026-12-09T10:00:00+00:00" and out["current"] == 43.7 and out["signal"] == "bearing_temp"
