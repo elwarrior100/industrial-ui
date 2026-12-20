@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -76,6 +77,9 @@ class Snapshot:
 
 
 app = FastAPI(title="industrial-ui", docs_url=None, redoc_url=None, openapi_url=None)
+# gzip: o JavaScript da página passa de ~770 KB para ~250 KB (pela Tailscale, a diferença vê-se). O Starlette não
+# comprime o text/event-stream, por isso o fluxo ao vivo continua a sair evento a evento.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 src = make_source()
 snap = Snapshot(src, ttl=max(0.5, LIVE_EVERY_S / 2))
 

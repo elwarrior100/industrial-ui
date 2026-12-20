@@ -83,3 +83,11 @@ def test_risk_has_every_asset_and_never_a_percentage():
     assert r["assets"]["CHILLER-01"]["level"] == "sem_modelo"
     assert r["assets"]["PUMP-01"]["level"] in {"baixo", "medio", "alto"} and len(r["assets"]["PUMP-01"]["history"]) == 24
     assert "probabilidade" in r["note"]
+
+
+def test_big_answers_are_gzipped_but_the_live_stream_is_not():
+    r = c.get("/api/risk", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    with c.stream("GET", "/api/live/stream", headers={"Accept-Encoding": "gzip"}) as s:
+        assert "content-encoding" not in s.headers
+        assert next(s.iter_lines()).startswith("data: ")
