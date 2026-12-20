@@ -1,43 +1,62 @@
 # industrial-ui
 
-A interface própria da plataforma industrial (ADR-029 do projeto `modbus_data_plataform`): uma página só, com a
-**operação ao vivo** (estado e sinais de cada ativo) e a **gestão** (KPIs por turno da release estável do gold e os
-alertas do modelo), em tema claro ou escuro.
+The industrial platform's own interface (ADR-029 of the `modbus_data_plataform` project): one page with the
+**live operations** (state and signals of each asset), the **failure risk** from the ML model and the **management**
+view (shift KPIs from the stable gold release), in a light or dark theme.
 
-- `api/`: FastAPI, só leitura. Lê o Postgres do BI (`gold`, `ml`) e o live (`live.readings`, TimescaleDB) com um
-  papel só de leitura. Sem base de dados configurada, usa dados de demonstração.
-- `web/`: React + Vite + ECharts (importado por módulos). Sem biblioteca de componentes: o estilo está em
-  `web/src/styles.css` (tokens de cor para os dois temas).
-- Um só contentor serve as duas coisas (~60 MiB de RAM medidos; limite previsto 256 MiB).
+- `api/`: FastAPI, read-only. Reads the BI Postgres (`gold`, `ml`) and the live database (`live.readings`, TimescaleDB)
+  with a read-only role. With no database configured, it serves demo data.
+- `web/`: React + Vite + ECharts (imported by module). No component library: the look lives in
+  `web/src/styles.css` (colour tokens for both themes).
+- One container serves both (57 MiB of RAM measured on Oracle; limit 256 MiB).
 
-## Correr no Mac (demonstração, sem cluster)
+## Look
+
+An industrial control room: deep graphite (or warm paper in the light theme), **one** signal colour (sodium amber) for
+selection and "look here", numbers in a monospace face so they don't jump as they change, and state never shown by
+colour alone (every chip also has words). Running is blue, not green, so it stays apart from red for colour-blind eyes.
+The page loads nothing from outside its own server (CSP), so it uses system fonts.
+
+- **Overview:** plant availability in big numbers with one sentence on what is happening now, and Line 1 drawn as a
+  live schematic; each asset on it is a button that brings its card forward.
+- **Operations:** one card per asset (load, signals with a sparkline of the last minutes), a large chart of any
+  signal, and the events since the page opened.
+- **Failure risk:** level against the model's alarm threshold (low / medium / high, never a percentage), the last 24 h,
+  the next-hour temperature forecast, and whether the model warned before the last fault.
+- **Management:** KPIs vs. the week before, pump kWh/m³ by shift, "Can I trust these numbers?", energy by shift,
+  model alerts, risk map and availability by asset.
+
+Shortcuts: `1` `2` `3` views, `T` theme, `F` control-room mode (full screen, views rotate every 20 s).
+
+## Run on a Mac (demo, no cluster)
 
 ```bash
 cd web && npm install && npm run build && cd ..
 cd api && UI_DEMO=1 uv run uvicorn app.main:app --port 8765
 ```
-Abrir http://localhost:8765. Para mexer na página com recarga automática: `cd web && npm run dev` (porta 5173,
-passa `/api` para a API na 8000).
+Open http://localhost:8765. To work on the page with live reload: `cd web && npm run dev` (port 5173, proxies
+`/api` to the API on port 8000).
 
-## Ligar aos dados reais
+## Connect to the real data
 
-`SERVING_DSN` (Postgres do BI) e `LIVE_DSN` (base ingest), ambos com o papel `ui_reader` (só `SELECT` em `gold`, `ml`
-e `live.readings`). Na plataforma entra como um projeto novo (`projects/industrial-ui`), com os DSN vindos do cofre.
+`SERVING_DSN` (BI Postgres) and `LIVE_DSN` (ingest database), both with the `ui_reader` role (only `SELECT` on `gold`,
+`ml` and `live.readings`). On the platform it is a project of its own (`projects/industrial-ui`), with the DSNs from
+the vault.
 
-O que se lê (o contrato com o modbus está copiado em `api/app/sources.py` e fixado por `api/tests/test_contract.py`):
-- `gold.kpi_asset_shift` (com as somas: os rácios de vários turnos são **rácio das somas**, como no Superset, ADR-026
-  §1.1 do modbus), `gold.release_status` (a release do `LATEST_STABLE`) e `ml.predictions` (T1 e T2: o
-  **risco de avaria** por ativo, `api/app/risk.py`: nível face ao limiar do alarme, nunca uma probabilidade);
-- `live.readings`: o último valor de cada sinal e o enum `state` do equipamento (a avaria vem dele, não de um limiar
-  de potência). Uma consulta a cada 2 s, **partilhada** por todos os browsers abertos.
+What it reads (the contract with modbus is copied in `api/app/sources.py` and pinned by `api/tests/test_contract.py`):
+- `gold.kpi_asset_shift` (with the sums: ratios over several shifts are the **ratio of the sums**, as in Superset,
+  modbus ADR-026 §1.1), `gold.release_status` (the `LATEST_STABLE` release) and `ml.predictions` (T1 and T2: the
+  **failure risk** per asset, `api/app/risk.py`: a level against the alarm threshold, never a probability);
+- `live.readings`: the last value of each signal and the equipment `state` enum (a fault comes from it, not from a
+  power threshold). One query every 2 s, **shared** by every open browser. Faults of the last 24 h come from the same
+  enum and tell whether the model warned in the 6 h before.
 
-Com a base em baixo a API arranca na mesma e responde 503; o stream ao vivo envia `{"error": ...}` e a página mostra
-"Sem ligação" até a base voltar.
+With the database down the API still starts and answers 503; the live stream sends `{"error": ...}` and the page shows
+"Offline" until the database is back.
 
-**Por provar (precisa do cluster):** as consultas contra o Postgres real com o `ui_reader`, a latência ao vivo p95
-< 5 s e a memória na Oracle (DoD do ADR-029).
+**Measured on Oracle (ADR-029 DoD):** live latency p95 3.29 s through the page (< 5 s), pod memory 57 MiB.
 
-## Testes
+## Tests
 
 ```bash
 cd api && uv run pytest -q
