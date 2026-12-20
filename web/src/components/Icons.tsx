@@ -1,4 +1,4 @@
-// Ícones em SVG inline: zero dependências, herdam a cor do texto.
+// Inline SVG icons: no dependency, they take the text colour.
 type P = { size?: number };
 const s = (size = 20) => ({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
   strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const });

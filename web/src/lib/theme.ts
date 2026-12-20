@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 export type Theme = "light" | "dark";
 
-/** Claro/escuro: começa pela preferência do sistema e guarda a escolha. */
+/** Light/dark: starts from the system preference and remembers the choice. */
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("theme");
@@ -13,10 +13,10 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
   }, [theme]);
-  // a mesma função entre renders: quem a usa num efeito (os atalhos) não volta a subscrever a cada 2 s
+  // the same function across renders: effects using it (shortcuts) do not resubscribe every 2 s
   const toggle = useCallback(() => setTheme((t) => (t === "dark" ? "light" : "dark")), []);
   return { theme, toggle };
 }
 
-/** Lê um token de cor do CSS (os gráficos usam as mesmas cores que o resto da página). */
+/** Reads a colour token from the CSS (charts use the same colours as the rest of the page). */
 export const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

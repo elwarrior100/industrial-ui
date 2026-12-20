@@ -1,18 +1,18 @@
 import type { LiveEvent } from "../lib/live";
-import { STATE_LABEL } from "../lib/format";
+import { hhmmss, STATE_LABEL } from "../lib/format";
 
-/** O que mudou desde que a página abriu: arranques, paragens, perdas de dados. */
+/** What changed since the page opened: starts, stops, lost data. */
 export function EventFeed({ events }: { events: LiveEvent[] }) {
   return (
     <div className="card">
-      <div className="card-head"><div><div className="card-title">Acontecimentos</div><div className="card-sub">mudanças de estado desde que abriste a página</div></div></div>
-      <div className="feed">
-        {events.length === 0 && <div className="empty">À espera da primeira mudança…</div>}
+      <div className="card-head"><div><h3 className="card-title">Events</h3><div className="card-sub">state changes since you opened the page</div></div></div>
+      <div className="feed rows">
+        {events.length === 0 && <div className="empty">Waiting for the first change…</div>}
         {events.map((e, i) => (
-          <div className="feed-row" key={e.at + e.asset + i}>
-            <span className={`feed-dot ${e.to}`} />
-            <div><b>{e.asset}</b> {e.from ? <>passou de <i>{STATE_LABEL[e.from]}</i> a </> : "está "}<b className={`txt-${e.to}`}>{STATE_LABEL[e.to]}</b></div>
-            <span className="when">{new Date(e.at).toLocaleTimeString("pt-PT")}</span>
+          <div className="row" key={e.at + e.asset + i}>
+            <span className={`chip state ${e.to}`} style={{ marginLeft: 0 }}>{STATE_LABEL[e.to]}</span>
+            <span><b className="mono">{e.asset}</b> {e.from ? <>was {STATE_LABEL[e.from].toLowerCase()}</> : "now"}</span>
+            <span className="when">{hhmmss(e.at)}</span>
           </div>
         ))}
       </div>

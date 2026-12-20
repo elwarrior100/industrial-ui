@@ -3,7 +3,7 @@ import { num } from "../lib/format";
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Um número que desliza até ao valor novo (≈400 ms), em vez de saltar; salta direto com movimento reduzido. */
+/** A number that glides to its new value (~400 ms) instead of jumping; jumps straight there under reduced motion. */
 export function Animated({ value, digits = 1 }: { value: number | null | undefined; digits?: number }) {
   const [shown, setShown] = useState(value ?? null);
   const from = useRef(value ?? 0);
@@ -16,7 +16,7 @@ export function Animated({ value, digits = 1 }: { value: number | null | undefin
       const k = Math.min(1, (t - start) / 400), e = 1 - Math.pow(1 - k, 3);
       const v = a + (b - a) * e;
       setShown(v);
-      from.current = v;            // interrompido a meio, o próximo parte de onde está (não salta)
+      from.current = v;            // interrupted half-way, the next one starts from here (no jump)
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);

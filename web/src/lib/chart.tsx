@@ -1,15 +1,16 @@
-// ECharts com importação por módulos: só entram os tipos de gráfico usados (o pacote fica ~3x mais pequeno).
+// ECharts imported by module: only the chart types we use go in (the bundle is ~3x smaller).
 import { useEffect, useRef } from "react";
 import * as echarts from "echarts/core";
 import { BarChart, LineChart } from "echarts/charts";
 import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsCoreOption } from "echarts/core";
+import { css } from "./theme";
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
-/** Um gráfico. `label` é o que um leitor de ecrã anuncia (o canvas não tem texto); sem animação se o sistema pedir
- *  movimento reduzido. */
+/** One chart. `label` is what a screen reader announces (a canvas has no text); no animation if the system asks for
+ *  reduced motion. */
 export function Chart({ option, height = 220, deps = [], label }: { option: EChartsCoreOption; height?: number; deps?: unknown[]; label: string }) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
@@ -31,4 +32,6 @@ export function Chart({ option, height = 220, deps = [], label }: { option: ECha
   return <div ref={el} role="img" aria-label={label} style={{ width: "100%", height }} />;
 }
 
-export const PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#06b6d4"];
+// Series colours come from the theme (--s1..--s3 in styles.css), so charts change with light/dark like the rest.
+
+export const seriesColor = (i: number) => css(`--s${(i % 3) + 1}`);

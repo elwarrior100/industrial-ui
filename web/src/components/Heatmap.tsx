@@ -1,8 +1,8 @@
 import type { Prediction } from "../lib/api";
-import { num } from "../lib/format";
+import { hhmm, num } from "../lib/format";
 
-/** Risco de avaria (score do T1) por ativo e hora (24 h), em quadrados: um padrão vê-se logo. Feito em CSS, sem gráficos.
- *  Para um leitor de ecrã: um resumo por ativo (os quadrados são decorativos). */
+/** Failure risk (T1 score) per asset and hour (24 h) as squares: a pattern shows at a glance. Plain CSS, no chart.
+ *  For a screen reader: one summary per asset (the squares are decorative). */
 export function Heatmap({ preds, assets }: { preds: Prediction[]; assets: string[] }) {
   const hours = [...new Set(preds.map((p) => p.hour_utc))].sort().slice(-24);
   const at = new Map(preds.map((p) => [`${p.asset_id}|${p.hour_utc}`, p]));
@@ -10,7 +10,7 @@ export function Heatmap({ preds, assets }: { preds: Prediction[]; assets: string
     const mine = preds.filter((p) => p.asset_id === a);
     const top = mine.reduce<Prediction | null>((m, p) => (m == null || p.score > m.score ? p : m), null);
     const n = mine.filter((p) => p.alarm).length;
-    return `${a}: ${n} ${n === 1 ? "alerta" : "alertas"}${top ? `, score máximo ${num(top.score, 2)} às ${new Date(top.hour_utc).getHours()}h` : ", sem previsões"}`;
+    return `${a}: ${n} ${n === 1 ? "alert" : "alerts"}${top ? `, highest score ${num(top.score, 2)} at ${hhmm(top.hour_utc)}` : ", no predictions"}`;
   }).join("; ");
   return (
     <>
@@ -23,12 +23,12 @@ export function Heatmap({ preds, assets }: { preds: Prediction[]; assets: string
               const p = at.get(`${a}|${h}`);
               const k = p ? Math.min(1, p.score / (p.threshold * 1.4)) : 0;
               return <div key={h} className={`heat-cell ${p?.alarm ? "alarm" : ""}`}
-                          style={{ ["--k" as string]: k }} title={p ? `${a} ${new Date(h).getHours()}h · score ${num(p.score, 2)}` : "sem previsão"} />;
+                          style={{ ["--k" as string]: k }} title={p ? `${a} ${hhmm(h)} · score ${num(p.score, 2)}` : "no prediction"} />;
             })}
           </div>
         ))}
         <div />
-        {hours.map((h, i) => <div key={h} className="heat-hour">{i % 3 === 0 ? `${new Date(h).getHours()}h` : ""}</div>)}
+        {hours.map((h, i) => <div key={h} className="heat-hour">{i % 3 === 0 ? hhmm(h).slice(0, 2) : ""}</div>)}
       </div>
     </>
   );

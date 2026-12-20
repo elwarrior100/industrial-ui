@@ -1,12 +1,12 @@
-// Tipos e chamadas à API. Tudo só de leitura.
-// Os estados vêm do enum `state` do equipamento (register-map.md do modbus); "no_data" = a recolha parou.
+// API types and calls. All read-only.
+// States come from the equipment `state` enum (modbus register-map.md); "no_data" = collection stopped.
 export type State = "run" | "starting" | "standby" | "stopped" | "maintenance" | "fault" | "no_data";
 export type Reading = { asset: string; tag: string; time: number; value: number | null };
 export type Asset = { type: string; label: string; nominal_kw: number; tags: Record<string, { unit: string; typical: number }> };
 export type Catalog = Record<string, Asset>;
 export type Shift = { name: string; start: string };
 export type CatalogResponse = { assets: Catalog; shifts: Shift[]; timezone: string };
-// Uma linha de gold.kpi_asset_shift: os rácios do turno e as somas de que são feitos (para o rácio das somas).
+// One row of gold.kpi_asset_shift: the shift ratios and the sums they are made of (for the ratio of the sums).
 export type Kpi = {
   production_date: string; shift: string; asset_id: string; hours: number | null;
   run_s: number | null; fault_s: number | null; no_data_s: number | null;
@@ -17,13 +17,16 @@ export type Kpi = {
   efficiency: number | null; cop: number | null;
 };
 export type Prediction = { asset_id: string; hour_utc: string; task: string; score: number; threshold: number; alarm: boolean };
-// O risco de avaria (api/app/risk.py): nível relativo ao limiar do alarme do modelo T1, nunca uma probabilidade.
+// Failure risk (api/app/risk.py): level relative to the T1 model alarm threshold, never a probability.
 export type RiskLevel = "baixo" | "medio" | "alto" | "sem_dados" | "sem_modelo";
 export type Risk = {
   level: RiskLevel; ratio: number | null; trend: "a_subir" | "estavel" | "a_descer" | null; alarms_24h: number;
   peak_ratio_24h: number | null; last_hour_utc: string | null; history: { hour_utc: string; ratio: number; alarm: boolean }[];
   forecast: { signal: string; current: number; predicted: number; delta: number; hour_utc: string } | null;
   model_version: string | null; provisional_data: boolean;
+  /** The last fault of the 24 h (live `state`) and whether the model warned in the 6 h before (null: no predictions, unknown). */
+  fault: { start: string; end: string | null;
+           warning: { warned: true; first_alarm_hour_utc: string; lead_min: number } | { warned: false } | null } | null;
 };
 export type RiskResponse = { assets: Record<string, Risk>; generated_at: string; note: string };
 export type LiveMessage = { live: Reading[]; state: Record<string, State>; alarm: Record<string, boolean> };

@@ -3,12 +3,12 @@ import { api, type Kpi, type Prediction, type RiskResponse } from "./api";
 
 export const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0);
 
-// Rácios de vários turnos ou dias: SEMPRE o rácio das somas, como o gold e o Superset (ADR-026 §1.1 do modbus).
-// A média dos rácios faria um turno quase parado pesar tanto como um turno cheio, e a página não bateria com o BI.
+// Ratios over several shifts or days: ALWAYS the ratio of the sums, like gold and Superset (modbus ADR-026 §1.1).
+// Averaging the ratios would weigh a nearly idle shift as much as a full one, and the page would not match the BI.
 const ratio = (num: number, den: number) => (den > 0 ? num / den : null);
-/** Disponibilidade: Σ run_planned_s ÷ Σ planned_with_data_s (fração 0–1). */
+/** Availability: Σ run_planned_s ÷ Σ planned_with_data_s (fraction 0–1). */
 export const availability = (rs: Kpi[]) => ratio(sum(rs.map((r) => r.run_planned_s)), sum(rs.map((r) => r.planned_with_data_s)));
-/** kWh/m³ da bomba: Σ energia ÷ Σ volume, só nas linhas com potência medida e volume (como no gold). */
+/** Pump kWh/m³: Σ energy ÷ Σ volume, only on rows with measured power and volume (as in gold). */
 export const kwhPerM3 = (rs: Kpi[]) => {
   const p = rs.filter((r) => r.asset_id === "PUMP-01" && (r.energy_s ?? 0) > 0 && (r.volume_m3 ?? 0) > 0);
   return ratio(sum(p.map((r) => r.energy_kwh)), sum(p.map((r) => r.volume_m3)));
@@ -16,7 +16,7 @@ export const kwhPerM3 = (rs: Kpi[]) => {
 /** MTBF (h): Σ run_s ÷ 3600 ÷ Σ avarias; vazio (nunca 0) sem avarias. */
 export const mtbfHours = (rs: Kpi[]) => { const f = sum(rs.map((r) => r.failures)); return f > 0 ? sum(rs.map((r) => r.run_s)) / 3600 / f : null; };
 
-/** Os dados de negócio (gold e ML), pedidos uma vez e atualizados de 5 em 5 min: mudam no máximo de hora a hora. */
+/** Business data (gold and ML), fetched once and refreshed every 5 min: it changes at most hourly. */
 export function useBusiness() {
   const [rows, setRows] = useState<Kpi[]>([]);
   const [preds, setPreds] = useState<Prediction[]>([]);

@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { LiveMessage, Reading, State } from "./api";
 
 export type LiveEvent = { at: number; asset: string; from: State | null; to: State };
-const KEEP = 150; // pontos por sinal na memória do browser (~5 min a 2 s)
-const SILENT_MS = 10_000; // sem nenhuma mensagem há mais do que isto: a ligação está morta, mesmo sem erro do browser
+const KEEP = 150; // points per signal kept in the browser (~5 min at 2 s)
+const SILENT_MS = 10_000; // no message for longer than this: the link is dead, even without a browser error
 
 export type Series = Record<string, [number, number | null][]>; // "ASSET/tag" -> [[ms, valor], ...]
 
-/** Liga-se ao stream ao vivo (SSE). O browser volta a ligar sozinho se a ligação cair. `connected` só é verdade
- *  enquanto chegam mensagens com dados; `error` diz porque não (a base em baixo, a ligação perdida). */
+/** Connects to the live stream (SSE). The browser reconnects by itself if the link drops. `connected` is only true
+ *  while messages with data arrive; `error` says why not (database down, link lost). */
 export function useLive() {
   const [last, setLast] = useState<Record<string, Reading>>({});
   const [state, setState] = useState<Record<string, State>>({});
@@ -23,12 +23,12 @@ export function useLive() {
 
   useEffect(() => {
     const es = new EventSource("/api/live/stream");
-    es.onerror = () => { setConnected(false); setError("ligação perdida; a tentar de novo"); };
+    es.onerror = () => { setConnected(false); setError("connection lost; retrying"); };
     es.onmessage = (e) => {
       lastMsg.current = Date.now();
       let msg: Partial<LiveMessage> & { error?: string };
       try { msg = JSON.parse(e.data); } catch { return; }
-      if (msg.error || !msg.live || !msg.state) { setConnected(false); setError(msg.error ?? "resposta inválida"); return; }
+      if (msg.error || !msg.live || !msg.state) { setConnected(false); setError(msg.error ?? "invalid message"); return; }
       setConnected(true); setError(null);
       const next: Record<string, Reading> = {};
       for (const r of msg.live) {
@@ -52,7 +52,7 @@ export function useLive() {
       setTick((n) => n + 1);
     };
     const watchdog = setInterval(() => {
-      if (lastMsg.current && Date.now() - lastMsg.current > SILENT_MS) { setConnected(false); setError("sem dados há mais de 10 s"); }
+      if (lastMsg.current && Date.now() - lastMsg.current > SILENT_MS) { setConnected(false); setError("no data for over 10 s"); }
     }, 2_000);
     return () => { clearInterval(watchdog); es.close(); };
   }, []);

@@ -1,52 +1,58 @@
 import type { Catalog, Reading, State } from "../lib/api";
-import { Chart, PALETTE } from "../lib/chart";
-import { num, STATE_LABEL, TAG_LABEL } from "../lib/format";
+import { ASSET_LABEL, num, STATE_LABEL, TAG_LABEL } from "../lib/format";
 import type { Series } from "../lib/live";
-import { css } from "../lib/theme";
 import { assetIcon } from "./Icons";
 import { Animated } from "./Animated";
-import { Gauge } from "./Gauge";
 
 type Props = { id: string; meta: Catalog[string]; state?: State; alarm?: boolean; last: Record<string, Reading>;
-  series: Series; tick: number; color: string; theme: string };
+  series: Series; color: string; focus?: boolean };
 
-/** Um ativo: estado (do equipamento), alarme, os 4 sinais principais e a potência dos últimos minutos. */
-export function AssetCard({ id, meta, state = "no_data", alarm = false, last, series, tick, color, theme }: Props) {
-  const tags = Object.keys(meta.tags).filter((t) => t !== "power_kw").slice(0, 3);
-  const power = series[`${id}/power_kw`] ?? [];
+/** A tiny line of the last minutes, in plain SVG (an ECharts instance per signal would be 9 canvases for 9 squiggles). */
+export function Spark({ points, color, label }: { points: [number, number | null][]; color: string; label: string }) {
+  const ys = points.map((p) => p[1]).filter((v): v is number => v != null);
+  if (ys.length < 2) return <svg className="spark" aria-hidden="true" />;
+  const lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
+  const pts = ys.map((y, i) => `${((i / (ys.length - 1)) * 110).toFixed(1)},${(29 - ((y - lo) / span) * 26).toFixed(1)}`).join(" ");
+  return <svg className="spark" viewBox="0 0 110 32" role="img" aria-label={label}><polyline points={pts} style={{ stroke: color }} /></svg>;
+}
+
+/** One asset: equipment state, alarm, load against its reference power, and three signals with their last minutes. */
+export function AssetCard({ id, meta, state = "no_data", alarm = false, last, series, color, focus }: Props) {
+  const tags = ["power_kw", ...Object.keys(meta.tags).filter((t) => t !== "power_kw")].slice(0, 4);
   const kw = last[`${id}/power_kw`]?.value;
+  const load = kw != null ? kw / meta.nominal_kw : null;
+  const loadTone = load == null ? "" : load > 0.92 ? "bad" : load > 0.8 ? "warn" : "";
+  const name = ASSET_LABEL[meta.type] ?? meta.label;
   return (
-    <section className={`card asset-card s-${state}`} style={{ ["--c" as string]: color }} aria-label={`${meta.label} (${id})`}>
+    <section id={`asset-${id}`} className={`card asset-card s-${state} ${focus ? "focus" : ""}`} aria-label={`${name} (${id})`}>
       <div className="card-head">
-        <div className="asset-icon" aria-hidden="true" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{assetIcon(meta.type)}</div>
+        <div className="asset-icon" aria-hidden="true" style={{ color }}>{assetIcon(meta.type)}</div>
         <div>
-          <h3 className="card-title">{meta.label}</h3>
-          <div className="card-sub mono">{id}</div>
+          <h3 className="id">{id}</h3>
+          <div className="card-sub">{name}</div>
         </div>
-        <span className={`state ${state}`}><span className={`dot ${state === "run" ? "pulse" : ""}`} aria-hidden="true" />{STATE_LABEL[state]}</span>
+        <span className={`chip state ${state}`}><span className={`dot ${state === "run" ? "pulse" : ""}`} aria-hidden="true" />{STATE_LABEL[state]}</span>
       </div>
-      {alarm && <div className="alarm-banner" role="status">Alarme do equipamento ligado (vibração ou temperatura acima do limite)</div>}
-      <div className="asset-body">
-      <Gauge ratio={kw != null ? kw / meta.nominal_kw : null} color={color} label={id} />
-      <dl className="metrics">
-        {["power_kw", ...tags].slice(0, 4).map((t) => (
-          <div className="metric" key={t}>
-            <dt className="metric-label">{TAG_LABEL[t] ?? t}</dt>
-            <dd className="metric-value"><Animated value={last[`${id}/${t}`]?.value} digits={t === "speed_rpm" ? 0 : 1} /><small>{meta.tags[t]?.unit}</small></dd>
-          </div>
-        ))}
+      {alarm && <div className="alarm-banner" role="status">Equipment alarm on: vibration or temperature above its limit</div>}
+      <div className="load">
+        <span>Load</span>
+        <span className="bar" aria-hidden="true"><span className={loadTone} style={{ width: `${Math.min(1, load ?? 0) * 100}%` }} /></span>
+        <span className="mono">{load == null ? "—" : `${Math.round(load * 100)}%`}</span>
+      </div>
+      <dl>
+        {tags.map((t) => {
+          const v = last[`${id}/${t}`]?.value, unit = meta.tags[t]?.unit ?? "";
+          return (
+            <div className="signal" key={t}>
+              <div>
+                <dt>{TAG_LABEL[t] ?? t}</dt>
+                <dd><Animated value={v} digits={t === "speed_rpm" ? 0 : t === "vibration_rms" ? 2 : 1} /><small>{unit}</small></dd>
+              </div>
+              <Spark points={series[`${id}/${t}`] ?? []} color={color} label={`${TAG_LABEL[t] ?? t} of ${id} over the last minutes, now ${num(v, 1)} ${unit}`} />
+            </div>
+          );
+        })}
       </dl>
-      </div>
-      <Chart height={90} deps={[tick, theme]} label={`Potência de ${id} nos últimos minutos: agora ${num(kw, 1)} kW`} option={{
-        animation: false, grid: { left: 0, right: 0, top: 10, bottom: 0 },
-        xAxis: { type: "time", show: false }, yAxis: { type: "value", show: false, scale: true },
-        tooltip: { trigger: "axis", backgroundColor: css("--surface-solid"), borderColor: css("--border"),
-          textStyle: { color: css("--text") }, valueFormatter: (v: number) => `${num(v, 1)} kW` },
-        series: [{ type: "line", data: power, showSymbol: false, smooth: 0.3, lineStyle: { width: 2, color },
-          areaStyle: { color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [{ offset: 0, color: color + "55" }, { offset: 1, color: color + "00" }] } } }],
-      }} />
     </section>
   );
 }
-export const assetColor = (i: number) => PALETTE[i % PALETTE.length];
