@@ -44,6 +44,7 @@ STATE_ENUM = {
     "chiller": {0: "stopped", 1: "standby", 2: "run", 3: "fault"},
 }
 STALE_S = 60          # sem nenhuma leitura do ativo há mais do que isto: "sem dados" (a recolha parou)
+FLAGS_WINDOW = "15 minutes"               # 3 snapshots do collector (ADR-032 do modbus: de 5 em 5 min)
 FLAGS = ("state", "alarm", "Connected")   # sinais publicados só quando mudam: o último valor pode ter horas
 
 # As colunas de `gold.kpi_asset_shift` que a página usa. Os rácios de vários turnos calculam-se no browser como rácio
@@ -203,15 +204,18 @@ class PostgresSource:
 
     def snapshot(self) -> tuple[list[dict], dict[str, str], dict[str, bool]]:
         """O último valor de cada sinal (últimos 2 min), o estado e o alarme de cada ativo. O `state`, o `alarm` e o
-        `Connected` só se publicam quando mudam: leem-se à parte, o último de cada um, pelo índice (asset, tag, time)."""
+        `Connected` mudam raramente, mas o collector grava o valor em vigor de 5 em 5 min (modbus ADR-032): leem-se nos
+        últimos FLAGS_WINDOW. Sem amostra nessa janela a recolha parou, e o ativo fica "sem dados" (como deve).
+        Antes ia-se buscar o último de sempre com um LATERAL: o planeador usava o índice por tempo e, para um par que não
+        existe (o chiller não tem `alarm`), percorria o chunk inteiro: 35 s na Oracle a 20-12, acima do statement_timeout."""
         rows = self._q(self.live_db, """
             SELECT DISTINCT ON (asset, tag) asset, tag, extract(epoch FROM time)::float AS time, value
             FROM live.readings WHERE time > now() - interval '2 minutes' AND asset = ANY(%s)
             ORDER BY asset, tag, time DESC""", list(ASSETS))
-        flags = self._q(self.live_db, """
-            SELECT a.asset, t.tag, r.value FROM unnest(%s::text[]) AS a(asset) CROSS JOIN unnest(%s::text[]) AS t(tag)
-            CROSS JOIN LATERAL (SELECT value FROM live.readings WHERE asset = a.asset AND tag = t.tag
-                                ORDER BY time DESC LIMIT 1) r""", list(ASSETS), list(FLAGS))
+        flags = self._q(self.live_db, f"""
+            SELECT DISTINCT ON (asset, tag) asset, tag, value FROM live.readings
+            WHERE time > now() - interval '{FLAGS_WINDOW}' AND asset = ANY(%s) AND tag = ANY(%s)
+            ORDER BY asset, tag, time DESC""", list(ASSETS), list(FLAGS))
         live = [r for r in rows if r["tag"] in ASSETS[r["asset"]]["tags"]]
         alarm = {a: any(f["value"] == 1 for f in flags if f["asset"] == a and f["tag"] == "alarm") for a in ASSETS}
         return live, state_from(rows, flags), alarm

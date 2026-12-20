@@ -87,7 +87,7 @@ def test_no_data_when_collection_stopped_disconnected_or_unknown():
     assert state_from(rows, flags, NOW) == {"PUMP-01": "no_data", "MOTOR-01": "no_data", "CHILLER-01": "no_data"}
 
 
-def test_snapshot_keeps_only_page_signals_and_reads_flags_by_index():
+def test_snapshot_keeps_only_page_signals_and_reads_flags_in_a_recent_window():
     now = __import__("time").time()
     live = [{"asset": "PUMP-01", "tag": "flow_rate", "time": now, "value": 219.0},
             {"asset": "PUMP-01", "tag": "run_hours", "time": now, "value": 12.0}]
@@ -97,7 +97,8 @@ def test_snapshot_keeps_only_page_signals_and_reads_flags_by_index():
     assert [r["tag"] for r in rows] == ["flow_rate"]
     assert state["PUMP-01"] == "run" and state["MOTOR-01"] == "no_data"
     assert alarm == {"PUMP-01": True, "MOTOR-01": False, "CHILLER-01": False}
-    assert "LIMIT 1" in s.live_db.sql[1][0]
+    flags_sql = s.live_db.sql[1][0]
+    assert "interval '15 minutes'" in flags_sql and "LATERAL" not in flags_sql   # 20-12: o LATERAL levava 35 s
 
 
 def test_ml_rows_bring_t1_and_t2_as_plain_values():
