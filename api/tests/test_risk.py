@@ -51,3 +51,40 @@ def test_an_asset_without_a_model_says_so():
 
 def test_provisional_data_is_flagged():
     assert build_risk([t1("PUMP-01", 1, 0.01, provisional=True)], ["PUMP-01"], NOW)["PUMP-01"]["provisional_data"]
+
+
+def test_the_pump_of_20_12_the_model_warned_before_the_fault():
+    """20-12 na Oracle: alarme do T1 desde a hora das 10:00, avaria às 14:31 até 15:36, sem previsão nas horas da falha."""
+    now = datetime(2026, 12, 20, 16, 30, tzinfo=timezone.utc)
+    day = now.replace(hour=0, minute=0)
+    rows = [{"asset_id": "PUMP-01", "hour_utc": (day + timedelta(hours=h)).isoformat(), "task": "T1",
+             "score": s, "threshold": 0.138, "alarm": s > 0.138} for h, s in ((8, 0.02), (9, 0.03), (10, 0.95),
+                                                                              (11, 0.96), (12, 0.98), (13, 0.93))]
+    fault = {"asset": "PUMP-01", "start": "2026-12-20T14:31:32+00:00", "end": "2026-12-20T15:36:06+00:00"}
+    r = build_risk(rows, ["PUMP-01"], now, [fault])["PUMP-01"]
+    assert r["level"] == "sem_dados"                                   # a última previsão é das 13:00: > 3 h
+    w = r["fault"]["warning"]
+    assert w == {"warned": True, "first_alarm_hour_utc": "2026-12-20T10:00:00+00:00", "lead_min": 211}  # 14:31 - 11:00
+    assert r["fault"]["end"] == "2026-12-20T15:36:06+00:00"
+
+
+def test_a_fault_without_an_alarm_before_it_says_the_model_did_not_warn():
+    rows = [t1("MOTOR-01", h, 0.01) for h in range(1, 8)]
+    start = (NOW.replace(minute=0) - timedelta(minutes=20)).isoformat()
+    r = build_risk(rows, ["MOTOR-01"], NOW, [{"asset": "MOTOR-01", "start": start, "end": None}])["MOTOR-01"]
+    assert r["fault"]["warning"] == {"warned": False} and r["fault"]["end"] is None
+
+
+def test_without_predictions_before_the_fault_we_do_not_know():
+    r = build_risk([], ["MOTOR-01"], NOW, [{"asset": "MOTOR-01", "start": NOW.isoformat(), "end": None}])["MOTOR-01"]
+    assert r["fault"]["warning"] is None and r["level"] == "sem_modelo"
+
+
+def test_state_changes_become_fault_episodes():
+    from app.sources import episodes
+    t = lambda h, m: datetime(2026, 12, 20, h, m, tzinfo=timezone.utc)  # noqa: E731
+    changes = [{"asset": "PUMP-01", "time": t(10, 0), "value": 2}, {"asset": "PUMP-01", "time": t(14, 31), "value": 3},
+               {"asset": "PUMP-01", "time": t(15, 36), "value": 1}, {"asset": "MOTOR-01", "time": t(16, 0), "value": 3}]
+    assert episodes(changes) == [
+        {"asset": "PUMP-01", "start": t(14, 31).isoformat(), "end": t(15, 36).isoformat()},
+        {"asset": "MOTOR-01", "start": t(16, 0).isoformat(), "end": None}]

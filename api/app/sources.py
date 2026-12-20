@@ -98,6 +98,22 @@ def state_from(rows: list[dict], flags: list[dict], now: float | None = None) ->
     return out
 
 
+FAULT = 3                                  # o valor do enum `state` para "fault" em todos os tipos (STATE_ENUM)
+
+
+def episodes(changes: list[dict]) -> list[dict]:
+    """De mudanças do `state` (asset, time, value; por ativo e por tempo) aos episódios de avaria {asset, start, end}."""
+    out, open_ = [], {}
+    for r in changes:
+        a, at = r["asset"], r["time"].isoformat() if hasattr(r["time"], "isoformat") else r["time"]
+        if r["value"] == FAULT and a not in open_:
+            open_[a] = {"asset": a, "start": at, "end": None}
+            out.append(open_[a])
+        elif r["value"] != FAULT and a in open_:
+            open_.pop(a)["end"] = at
+    return out
+
+
 class DemoSource:
     """Dados inventados mas plausíveis (ondas lentas + ruído + uma avaria de vez em quando). Determinista por dia."""
 
@@ -172,6 +188,11 @@ class DemoSource:
                             "current": round(cur, 2), "predicted": round(cur + 0.4 + climb * 12, 2)})
         return out
 
+    def faults(self) -> list[dict]:
+        """Uma avaria do motor há ~20 h, de 40 min, sem aviso do modelo (o motor está calmo nas previsões)."""
+        start = datetime.now(timezone.utc).replace(minute=12, second=0, microsecond=0) - timedelta(hours=20)
+        return [{"asset": "MOTOR-01", "start": start.isoformat(), "end": (start + timedelta(minutes=40)).isoformat()}]
+
     def release(self) -> dict:
         y = date.today() - timedelta(days=1)
         return {"release": f"gold-v1.0.0_{y:%Y%m%d}0240", "day": y.isoformat()}
@@ -239,6 +260,17 @@ class PostgresSource:
                    provisional
             FROM ml.predictions WHERE hour_utc > now() - interval '24 hours' AND task IN ('T1', 'T2')""")
         return [{**{k: _plain(v) for k, v in r.items()}, "hour_utc": r["hour_utc"].isoformat()} for r in rows]
+
+    def faults(self) -> list[dict]:
+        """As avarias das últimas 24 h, pelo enum `state` ao vivo (3 = fault em todos os tipos): um episódio por entrada
+        em falha, com o fim (a saída) ou `None` se ainda dura. Só as mudanças contam (os snapshots do ADR-032 repetem
+        o valor). Medido na Oracle a 20-12: ~14 ms (índice asset, tag, time)."""
+        rows = self._q(self.live_db, """
+            SELECT asset, time, value FROM (
+                SELECT asset, time, value, lag(value) OVER (PARTITION BY asset ORDER BY time) AS prev
+                FROM live.readings WHERE tag = 'state' AND asset = ANY(%s) AND time > now() - interval '24 hours') x
+            WHERE prev IS DISTINCT FROM value ORDER BY asset, time""", list(ASSETS))
+        return episodes(rows)
 
     def release(self) -> dict:
         # `gold.release_status` é a vista que o modbus publica para o BI (gold/serving.py). Não há `gold.latest_stable`

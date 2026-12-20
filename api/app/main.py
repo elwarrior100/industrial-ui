@@ -128,7 +128,7 @@ def predictions():
 def risk():
     """O risco de avaria de cada ativo (app/risk.py): nível, tendência, as 24 h e a temperatura prevista."""
     now = datetime.now(timezone.utc)
-    return {"assets": build_risk(src.ml_rows(), list(catalog()), now), "generated_at": now.isoformat(),
+    return {"assets": build_risk(src.ml_rows(), list(catalog()), now, src.faults()), "generated_at": now.isoformat(),
             "note": "modelo em validação ao vivo (Fase 8 do modbus): nível relativo ao limiar do alarme, não é uma probabilidade"}
 
 
