@@ -91,3 +91,28 @@ def test_big_answers_are_gzipped_but_the_live_stream_is_not():
     with c.stream("GET", "/api/live/stream", headers={"Accept-Encoding": "gzip"}) as s:
         assert "content-encoding" not in s.headers
         assert next(s.iter_lines()).startswith("data: ")
+
+
+def test_the_live_stream_keeps_its_pace_when_the_query_is_slow(monkeypatch):
+    """Na Oracle a consulta ao vivo demora ~1,5 s: o intervalo entre eventos tem de continuar LIVE_EVERY_S, não
+    LIVE_EVERY_S + o tempo da consulta (eram 3,5 s e um pico de 3 s podia não aparecer na página)."""
+    import time
+
+    import app.main as m
+
+    class Slow:
+        def get(self):
+            time.sleep(0.3)
+            return {"live": [], "state": {}, "alarm": {}}
+
+    monkeypatch.setattr(m, "snap", Slow())
+    monkeypatch.setattr(m, "LIVE_EVERY_S", 0.5)
+    seen = []
+    with c.stream("GET", "/api/live/stream") as s:
+        for line in s.iter_lines():
+            if line.startswith("data: "):
+                seen.append(time.monotonic())
+                if len(seen) == 4:
+                    break
+    gaps = [b - a for a, b in zip(seen, seen[1:])]
+    assert max(gaps) < 0.65, gaps                               # 0,5 s, não 0,8 s

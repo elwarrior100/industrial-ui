@@ -137,13 +137,16 @@ async def live_stream():
     """Um evento a cada LIVE_EVERY_S segundos com o último valor de cada sinal, o estado e o alarme de cada ativo. Se a
     base falhar, o evento diz `error` (a página mostra "sem ligação") e a ligação continua: volta sozinha."""
     async def events():
+        loop = asyncio.get_running_loop()
         while True:
+            started = loop.time()
             try:
                 msg = await asyncio.to_thread(snap.get)
             except SourceUnavailable as error:
                 msg = {"error": str(error)}
             yield f"data: {json.dumps(msg)}\n\n"
-            await asyncio.sleep(LIVE_EVERY_S)
+            # desconta o tempo da consulta (~1,5 s na Oracle): sem isto os eventos vinham de 3,5 em 3,5 s (20-12)
+            await asyncio.sleep(max(0.0, LIVE_EVERY_S - (loop.time() - started)))
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
