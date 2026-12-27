@@ -1,7 +1,7 @@
 """O contrato com o modbus, copiado de propósito (ADR-029: sem dependência de código). Se um destes testes falhar
 depois de uma mudança no modbus, atualiza-se a cópia em `app/sources.py` e aqui, com a fonte ao lado.
 
-Fontes (repositório modbus_data_plataform):
+Fontes (repositório modbus_data_platform):
 - docs/register-map.md: os sinais de cada ativo e o enum `state` (§3.1 bomba/motor, §5.1 chiller);
 - pipelines/src/gold/build.py, passo 9: as colunas de `kpi_asset_shift`;
 - pipelines/src/gold/serving.py: as vistas do schema `gold` (`release_status`, uma por tabela do gold).

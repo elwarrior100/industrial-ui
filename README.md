@@ -1,6 +1,6 @@
 # industrial-ui
 
-The industrial platform's own interface (ADR-029 of the `modbus_data_plataform` project): one page with the
+The industrial platform's own interface (ADR-029 of the `modbus_data_platform` project): one page with the
 **live operations** (state and signals of each asset), the **failure risk** from the ML model and the **management**
 view (shift KPIs from the stable gold release), in a light or dark theme.
 

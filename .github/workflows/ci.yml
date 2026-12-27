@@ -1,5 +1,5 @@
 # Testes da API e build da página em cada push/PR; no main, a imagem (arm64, a VM da Oracle é Ampere) vai para o GHCR
-# com a tag = commit, depois de passar o scan. As mesmas ações e versões fixadas por SHA do modbus_data_plataform.
+# com a tag = commit, depois de passar o scan. As mesmas ações e versões fixadas por SHA do modbus_data_platform.
 name: ci
 on:
   push: {branches: [main]}
